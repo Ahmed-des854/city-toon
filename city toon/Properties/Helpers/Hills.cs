@@ -5,64 +5,75 @@ using System.Windows.Forms;
 
 namespace city_toon.Properties.Helpers
 {
-    // Class 2 : Hills
-    //   Explicit curve  y = f(x):   y = baseY + amplitude * sin( 2*pi*x / wavelength + phase )
-    //   For every x there is exactly one y, so the hill line is a list of points (x, f(x)).
+    // Explicit curve y = f(x): y = baseY + amplitude * sin(2*pi*x / wavelength + phase)
     internal class Hills
     {
-        private static readonly Color Outline = Color.FromArgb(60, 60, 70);      // same outline color as the buildings
-        private static readonly Color FarColor = Color.FromArgb(176, 216, 160);  // back layer (lighter)
-        private static readonly Color NearColor = Color.FromArgb(120, 190, 110); // front layer (darker)
+        private static readonly Color FarOutline = Color.FromArgb(95, 135, 125);
+        private static readonly Color NearOutline = Color.FromArgb(62, 105, 65);
 
-        private const int Step = 4;     // distance between two points on the curve (smaller = smoother)
+        private const int Step = 4;
 
-        // Draws two layers of hills behind the buildings.
-        // groundY    : Y where the hills end (the buildings and the road start here)
-        // panelWidth : width of the drawing area
         public void DrawHills(int groundY, int panelWidth, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             SmoothingMode oldMode = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            //                 baseY  amplitude wavelength phase  color
-            DrawHillLayer(g, 400f, 50f, 800f, 0.6f, FarColor, groundY, panelWidth);    // far hills: tall and wide
-            DrawHillLayer(g, 470f, 40f, 520f, 2.2f, NearColor, groundY, panelWidth);   // near hills: lower and shorter
+            // Far hills: misty atmospheric blue-green gradient
+            DrawHillLayer(g, 400f, 50f, 900f, 0.6f,
+                topColor: Color.FromArgb(158, 204, 184),
+                bottomColor: Color.FromArgb(124, 178, 152),
+                rimColor: Color.FromArgb(195, 232, 215),
+                outlineColor: FarOutline,
+                groundY, panelWidth);
+
+            // Near hills: warmer sunlit meadow gradient
+            DrawHillLayer(g, 470f, 40f, 600f, 2.2f,
+                topColor: Color.FromArgb(124, 194, 112),
+                bottomColor: Color.FromArgb(84, 156, 78),
+                rimColor: Color.FromArgb(165, 224, 145),
+                outlineColor: NearOutline,
+                groundY, panelWidth);
 
             g.SmoothingMode = oldMode;
         }
 
-        // One layer = one sine curve, filled down to groundY
         private void DrawHillLayer(Graphics g, float baseY, float amplitude, float wavelength,
-                                   float phase, Color fill, int groundY, int panelWidth)
+                                   float phase, Color topColor, Color bottomColor,
+                                   Color rimColor, Color outlineColor, int groundY, int panelWidth)
         {
-            // 1) points of the curve:  y = f(x)
             int count = panelWidth / Step + 2;
             PointF[] curve = new PointF[count];
+            PointF[] rimCurve = new PointF[count];
 
             for (int i = 0; i < count; i++)
             {
                 float x = Math.Min(i * Step, panelWidth);
-                curve[i] = new PointF(x, F(x, baseY, amplitude, wavelength, phase));
+                float y = F(x, baseY, amplitude, wavelength, phase);
+                curve[i] = new PointF(x, y);
+                rimCurve[i] = new PointF(x, y + 3f);
             }
 
-            // 2) closed shape = the curve + two points on the ground line
             PointF[] shape = new PointF[count + 2];
             curve.CopyTo(shape, 0);
             shape[count] = new PointF(panelWidth, groundY);
             shape[count + 1] = new PointF(0, groundY);
 
-            // 3) fill the hill, then draw only the top line (the curve)
-            using (SolidBrush brush = new SolidBrush(fill))
-            using (Pen pen = new Pen(Outline, 2.5f))
+            float minY = baseY - amplitude - 5f;
+            using (LinearGradientBrush gradBrush = new LinearGradientBrush(
+                new PointF(0, minY), new PointF(0, groundY), topColor, bottomColor))
+            using (Pen rimPen = new Pen(rimColor, 3f))
+            using (Pen pen = new Pen(outlineColor, 2f))
             {
+                rimPen.LineJoin = LineJoin.Round;
                 pen.LineJoin = LineJoin.Round;
-                g.FillPolygon(brush, shape);
+
+                g.FillPolygon(gradBrush, shape);
+                g.DrawLines(rimPen, rimCurve); // Sunlit crest highlight
                 g.DrawLines(pen, curve);
             }
         }
 
-        // The explicit function  y = f(x)
         private float F(float x, float baseY, float amplitude, float wavelength, float phase)
         {
             return baseY + amplitude * (float)Math.Sin(2.0 * Math.PI * x / wavelength + phase);

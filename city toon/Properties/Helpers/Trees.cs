@@ -1,99 +1,132 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace city_toon.Properties.Helpers
 {
-    // Class 2 : Trees
-    //   Wood part  (trunk)  -> FillRectangle
-    //   Green part (crown)  -> implicit curve: the circle equation  x² + y² = r²
+    // Trees:
+    //   Crown   -> implicit curve: circle equation x^2 + y^2 = r^2 (multi-tone shaded foliage)
+    //   Size    -> Scaling transformation
+    //   Shadow  -> Shear transformation (slanted ground shadow)
     internal class Trees
     {
-        private static readonly Color Outline = Color.FromArgb(60, 60, 70);      // same outline color as the buildings
-        private static readonly Color Wood = Color.FromArgb(139, 94, 60);
-        private static readonly Color Green = Color.FromArgb(76, 175, 80);
-        private static readonly Color LightGreen = Color.FromArgb(129, 199, 132);
+        private static readonly Color Outline = Color.FromArgb(48, 54, 52);
+        private static readonly Color Wood = Color.FromArgb(132, 86, 52);
+        private static readonly Color WoodDark = Color.FromArgb(98, 62, 36);
+        private static readonly Color DeepGreen = Color.FromArgb(46, 125, 50);
+        private static readonly Color MidGreen = Color.FromArgb(76, 175, 80);
+        private static readonly Color SunlitGreen = Color.FromArgb(134, 206, 132);
 
-        // Draws a row of trees that stand on groundY.
-        // The x values are the gaps between the 8 buildings (see Buildings: margin 20, gap 50).
         public void DrawTrees(int groundY, PaintEventArgs e)
         {
-            int[] xs = { 230, 695, 1163, 1630 };
-            int[] heights = { 240, 270, 230, 260 };
+            int[] xs = { 726, 1340 };
+            float[] scales = { 0.80f, 0.80f };
 
             for (int i = 0; i < xs.Length; i++)
-                DrawTree(xs[i], groundY, heights[i], e);
+                DrawTree(xs[i], groundY, 250, scales[i], e);
         }
 
-        // One tree
-        // x       : center of the trunk
-        // groundY : Y where the tree stands (bottom of the trunk)
-        // height  : approximate total height of the tree
-        public void DrawTree(int x, int groundY, int height, PaintEventArgs e)
+        public void DrawTree(int x, int groundY, int baseHeight, float scale, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
 
-            float trunkW = height * 0.12f;
-            float trunkH = height * 0.42f;
-            float crownR = height * 0.28f;
-
-            // ---------- 1) wood part : FillRectangle ----------
-            float trunkX = x - trunkW / 2f;
-            float trunkY = groundY - trunkH;
-
-            using (SolidBrush woodBrush = new SolidBrush(Wood))
-            using (Pen pen = new Pen(Outline, 2.5f))
+            // 1. Slanted tree shadow using Shear transformation
+            GraphicsState shadowState = g.Save();
+            g.TranslateTransform(x, groundY);
+            using (Matrix shear = new Matrix())
             {
-                g.FillRectangle(woodBrush, trunkX, trunkY, trunkW, trunkH);
-                g.DrawRectangle(pen, trunkX, trunkY, trunkW, trunkH);
+                shear.Shear(0.75f, 0f);
+                g.MultiplyTransform(shear);
+            }
+            g.ScaleTransform(scale, scale * 0.22f);
+            using (SolidBrush shadowBrush = new SolidBrush(Color.FromArgb(55, 28, 46, 28)))
+            {
+                g.FillRectangle(shadowBrush, -12, -70, 24, 70);
+                FillCircle(g, shadowBrush, 0, -90, 60);
+            }
+            g.Restore(shadowState);
+
+            // 2. Tree scaled around its base (x, groundY)
+            GraphicsState treeState = g.Save();
+            g.TranslateTransform(x, groundY);
+            g.ScaleTransform(scale, scale);
+
+            float trunkW = baseHeight * 0.12f;
+            float trunkH = baseHeight * 0.42f;
+            float crownR = baseHeight * 0.28f;
+
+            float trunkX = -trunkW / 2f;
+            float trunkY = -trunkH;
+
+            // Tapered trunk with bark shading & grain lines
+            PointF[] trunkPoly =
+            {
+                new PointF(trunkX - 4f, 0f),
+                new PointF(trunkX + trunkW + 4f, 0f),
+                new PointF(trunkX + trunkW * 0.85f, trunkY),
+                new PointF(trunkX + trunkW * 0.15f, trunkY)
+            };
+
+            using (LinearGradientBrush barkGrad = new LinearGradientBrush(
+                new PointF(trunkX - 4f, 0), new PointF(trunkX + trunkW + 4f, 0), Wood, WoodDark))
+            using (Pen barkLine = new Pen(WoodDark, 1.5f))
+            using (Pen pen = new Pen(Outline, 2.3f))
+            {
+                g.FillPolygon(barkGrad, trunkPoly);
+                g.DrawLine(barkLine, -2f, -6f, -1f, trunkY + 12f);
+                g.DrawLine(barkLine, 3f, -4f, 2f, trunkY + 18f);
+                g.DrawPolygon(pen, trunkPoly);
             }
 
-            // ---------- 2) green part : implicit circles ----------
-            // The crown = 3 overlapping circles.  Each row = { dx, dy, radius }, all multiplied by crownR
-            float cy = trunkY - 0.35f * crownR;              // center of the main circle
+            // Crown via implicit circle equation x^2 + y^2 = r^2 with 3-tone shading
+            float cy = trunkY - 0.35f * crownR;
             float[,] blobs =
             {
-                {  0.00f, 0.00f, 1.00f },   // middle (big)
-                { -0.75f, 0.30f, 0.70f },   // left
-                {  0.75f, 0.30f, 0.70f }    // right
+                {  0.00f, 0.00f, 1.00f },
+                { -0.75f, 0.30f, 0.70f },
+                {  0.75f, 0.30f, 0.70f }
             };
             int count = blobs.GetLength(0);
 
             using (SolidBrush outlineBrush = new SolidBrush(Outline))
-            using (SolidBrush greenBrush = new SolidBrush(Green))
-            using (SolidBrush lightBrush = new SolidBrush(LightGreen))
+            using (SolidBrush deepBrush = new SolidBrush(DeepGreen))
+            using (SolidBrush midBrush = new SolidBrush(MidGreen))
+            using (SolidBrush sunBrush = new SolidBrush(SunlitGreen))
             {
-                // first pass: all outlines (slightly bigger circles in the outline color)
+                // Outer outline pass
                 for (int i = 0; i < count; i++)
                     FillCircle(g, outlineBrush,
-                               x + blobs[i, 0] * crownR, cy + blobs[i, 1] * crownR,
+                               blobs[i, 0] * crownR, cy + blobs[i, 1] * crownR,
                                blobs[i, 2] * crownR + 3f);
 
-                // second pass: the green circles on top, so no outline shows between the circles
+                // Base shaded foliage pass
                 for (int i = 0; i < count; i++)
-                    FillCircle(g, greenBrush,
-                               x + blobs[i, 0] * crownR, cy + blobs[i, 1] * crownR,
+                    FillCircle(g, deepBrush,
+                               blobs[i, 0] * crownR, cy + blobs[i, 1] * crownR,
                                blobs[i, 2] * crownR);
 
-                // small light circle = highlight
-                FillCircle(g, lightBrush, x - 0.30f * crownR, cy - 0.30f * crownR, 0.30f * crownR);
+                // Mid-tone upper foliage pass (shifted slightly up-left toward sun)
+                for (int i = 0; i < count; i++)
+                    FillCircle(g, midBrush,
+                               blobs[i, 0] * crownR - 3f, cy + blobs[i, 1] * crownR - 5f,
+                               blobs[i, 2] * crownR * 0.88f);
+
+                // Sunlit top-left highlights
+                FillCircle(g, sunBrush, -0.25f * crownR, cy - 0.32f * crownR, 0.42f * crownR);
+                FillCircle(g, sunBrush, -0.72f * crownR, cy + 0.14f * crownR, 0.25f * crownR);
             }
+
+            g.Restore(treeState);
         }
 
-        // Fills a circle using its IMPLICIT equation   x² + y² = r²
-        // (center = (cx, cy), radius = r)
-        // For every row y between -r and +r:   x = ± sqrt(r² - y²)
-        // so the row goes from (cx - x) to (cx + x), drawn as a thin filled rectangle.
         private void FillCircle(Graphics g, Brush brush, float cx, float cy, float r)
         {
             int rows = (int)r;
-
             for (int y = -rows; y <= rows; y++)
             {
-                float x = (float)Math.Sqrt(r * r - (float)y * y);
-
-                // height 2 (not 1) so rows overlap and no gaps appear when the panel is scaled
-                g.FillRectangle(brush, cx - x, cy + y, 2f * x, 2f);
+                float half = (float)Math.Sqrt(r * r - (float)y * y);
+                g.FillRectangle(brush, cx - half, cy + y, 2f * half, 2f);
             }
         }
     }
