@@ -258,7 +258,6 @@ namespace city_toon.Properties.Helpers
             g.Restore(saved);
         }
     }
-
     // Sky (atmospheric gradient) + Sun (implicit circle equation x^2 + y^2 = r^2) + Volumetric Bezier Clouds
     internal class Sky
     {
@@ -268,7 +267,6 @@ namespace city_toon.Properties.Helpers
             SmoothingMode oldMode = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            // Soft atmospheric sun glow halos using implicit circle equation x^2 + y^2 = r^2
             using (SolidBrush outerHalo = new SolidBrush(Color.FromArgb(40, 255, 240, 150)))
             using (SolidBrush innerHalo = new SolidBrush(Color.FromArgb(85, 255, 230, 115)))
             using (SolidBrush rimBrush = new SolidBrush(Color.FromArgb(255, 196, 45)))
@@ -280,7 +278,6 @@ namespace city_toon.Properties.Helpers
                 FillCircleImplicit(g, coreBrush, x, y, radius);
             }
 
-            // Tapered golden sunbeams
             using (SolidBrush rayBrush = new SolidBrush(Color.FromArgb(170, 255, 215, 75)))
             {
                 for (int angle = 0; angle < 360; angle += 30)
@@ -315,13 +312,31 @@ namespace city_toon.Properties.Helpers
             }
         }
 
-        public void DrawSky(int x, int y, int height, int width, PaintEventArgs e)
+        public void DrawSky(int x, int topY, int bottomY, int width, PaintEventArgs e)
         {
+            int height = bottomY - topY;
+            if (height <= 0) return;
+
+            // Keep pure upper-sky color above y = 0, then transition smoothly to the horizon
+            float t0 = Math.Max(0.01f, Math.Min(0.95f, (0f - topY) / height));
+
             using (LinearGradientBrush skyGrad = new LinearGradientBrush(
-                new Point(x, y), new Point(x, y + height),
+                new Point(x, topY), new Point(x, bottomY),
                 Color.FromArgb(88, 156, 224), Color.FromArgb(182, 224, 252)))
             {
-                e.Graphics.FillRectangle(skyGrad, x, y, width, height);
+                skyGrad.WrapMode = WrapMode.TileFlipXY;
+                skyGrad.InterpolationColors = new ColorBlend
+                {
+                    Positions = new[] { 0f, t0, 1f },
+                    Colors = new[]
+                    {
+                        Color.FromArgb(88, 156, 224),
+                        Color.FromArgb(88, 156, 224),
+                        Color.FromArgb(182, 224, 252)
+                    }
+                };
+
+                e.Graphics.FillRectangle(skyGrad, x, topY, width, height);
             }
         }
 
@@ -347,7 +362,6 @@ namespace city_toon.Properties.Helpers
                 path.AddBezier(p4, new Point(x2 - width / 5, y1 + height / 2 + 12),
                                    new Point(x1 + width / 5, y1 + height / 2 + 12), p1);
 
-                // Soft under-shadow offset for 3D cloud volume
                 GraphicsState saved = g.Save();
                 g.TranslateTransform(0, 7f);
                 using (SolidBrush shadowBrush = new SolidBrush(Color.FromArgb(115, 195, 218, 240)))
@@ -356,12 +370,12 @@ namespace city_toon.Properties.Helpers
                 }
                 g.Restore(saved);
 
-                // Creamy-white to cool-mist vertical gradient
                 using (LinearGradientBrush cloudGrad = new LinearGradientBrush(
-                    new Point(x1, y1 - height), new Point(x1, y1 + height / 2 + 12),
+                    new Point(x1, y1 - height - 4), new Point(x1, y1 + height / 2 + 16),
                     Color.FromArgb(255, 255, 255), Color.FromArgb(228, 239, 250)))
                 using (Pen outlinePen = new Pen(Color.FromArgb(185, 212, 236), 1.8f))
                 {
+                    cloudGrad.WrapMode = WrapMode.TileFlipXY;
                     g.FillPath(cloudGrad, path);
                     g.DrawPath(outlinePen, path);
                 }
@@ -370,7 +384,6 @@ namespace city_toon.Properties.Helpers
             g.SmoothingMode = oldMode;
         }
     }
-
     // Complete Street Lamps with parametric Bezier arms and volumetric warm light cones
     internal class StreetLamps
     {

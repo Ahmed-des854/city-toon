@@ -74,12 +74,10 @@ namespace city_toon
             }
         }
 
+        // Draws repeating city elements (clouds, hills, buildings, houses, trees, road, crosswalk, lamps)
         private void DrawCityTile(Graphics g, PaintEventArgs e)
         {
             Sky s = new Sky();
-            s.DrawSky(0, 0, 700, WorldWidth, e);
-            s.DrawingSun(200, 180, 90, e);
-
             s.DrawCloud(200, 140, 500, 240, e);
             s.DrawCloud(1000, 130, 1550, 230, e);
             s.DrawCloud(560, 150, 860, 240, e);
@@ -123,13 +121,24 @@ namespace city_toon
             cam.Apply(g);
 
             RectangleF win = cam.Window;
-            using (SolidBrush upperSky = new SolidBrush(Color.FromArgb(88, 156, 224)))
+            int skyLeft = (int)Math.Floor(win.Left) - 10;
+            int skyWidth = (int)Math.Ceiling(win.Width) + 20;
+            int skyTop = Math.Min(-50, (int)Math.Floor(win.Top) - 50);
+
+            // 1. Draw one continuous sky rectangle (no seam at y = 0) & lower grass fill
+            Sky sky = new Sky();
+            sky.DrawSky(skyLeft, skyTop, 705, skyWidth, e);
+
             using (SolidBrush lowerGrass = new SolidBrush(Color.FromArgb(84, 154, 74)))
             {
-                g.FillRectangle(upperSky, win.Left - 10, win.Top - 10, win.Width + 20, 720 - win.Top);
-                g.FillRectangle(lowerGrass, win.Left - 10, 1045, win.Width + 20, win.Bottom - 1035);
+                g.FillRectangle(lowerGrass, skyLeft, 1045, skyWidth, win.Bottom - 1035);
             }
 
+            // 2. Draw the Sun ONCE (outside the tile loop so it never duplicates)
+            int sunX = (int)Math.Round(win.Left + 220f);
+            sky.DrawingSun(sunX, 180, 90, e);
+
+            // 3. Tile the repeating city scenery in front of the sky and sun
             int firstTile = (int)Math.Floor(win.Left / WorldWidth);
             int lastTile = (int)Math.Floor(win.Right / WorldWidth);
 
@@ -141,6 +150,7 @@ namespace city_toon
                 g.Restore(tileState);
             }
 
+            // 4. Draw vehicles
             car.Draw(e);
             bus.Draw(e);
 
