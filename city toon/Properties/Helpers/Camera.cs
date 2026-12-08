@@ -4,7 +4,22 @@ using System.Drawing;
 
 namespace city_toon.Properties.Helpers
 {
-    // Shared DDA line-drawing helper for outlines (buildings, houses, windows, doors, road, vehicles)
+    public enum TimeOfDay
+    {
+        Day,
+        Sunset,
+        Night,
+        Auto
+    }
+
+    public enum WeatherMode
+    {
+        Clear,
+        Rain,
+        Snow
+    }
+
+    // Shared DDA line-drawing helper for outlines (buildings, houses, windows, doors, road, vehicles, rain)
     public static class DdaDrawer
     {
         private static readonly Dictionary<int, SolidBrush> BrushCache = new Dictionary<int, SolidBrush>();
@@ -66,6 +81,70 @@ namespace city_toon.Properties.Helpers
                 PointF b = pts[(i + 1) % pts.Length];
                 DrawLineDDA(g, color, a.X, a.Y, b.X, b.Y, thickness);
             }
+        }
+    }
+
+    // Continuous 24-hour lighting state derived from TimeOfDay / Auto arc progress
+    public struct LightingState
+    {
+        public float Daylight;     // 1.0 = full noon day, 0.0 = midnight
+        public float SunsetGlow;   // 1.0 = peak golden/pink sunset, 0.0 = none
+        public float NightFactor;  // 1.0 = full night, 0.0 = day
+        public float SunArcT;      // 0..1 across daytime sky
+        public float MoonArcT;     // 0..1 across nighttime sky
+        public float ShadowShear;  // Dynamic shadow slant angle driven by sun position
+
+        public static LightingState From(TimeOfDay mode, float autoCycle01)
+        {
+            // Map fixed modes onto representative positions along the 24h cycle
+            float t = mode switch
+            {
+                TimeOfDay.Day => 0.30f,     // ~11:15 AM
+                TimeOfDay.Sunset => 0.52f,  // ~6:30 PM
+                TimeOfDay.Night => 0.82f,   // ~11:40 PM
+                _ => autoCycle01 - (float)Math.Floor(autoCycle01)
+            };
+
+            // Daytime spans t in [0.05, 0.55], Night spans [0.55, 1.05]
+            float sunArc = t <= 0.55f
+                ? Math.Max(0f, Math.Min(1f, (t - 0.05f) / 0.50f))
+                : 0f;
+
+            float moonT = t >= 0.55f ? (t - 0.55f) / 0.50f : (t + 0.45f) / 0.50f;
+            float moonArc = Math.Max(0f, Math.Min(1f, moonT));
+
+            float sunElev = t <= 0.55f ? (float)Math.Sin(sunArc * Math.PI) : 0f;
+            float sunset = (float)Math.Exp(-Math.Pow((t - 0.51f) / 0.065f, 2.0))
+                         + 0.65f * (float)Math.Exp(-Math.Pow((t - 0.08f) / 0.055f, 2.0));
+            sunset = Math.Max(0f, Math.Min(1f, sunset));
+
+            float daylight = Math.Max(0f, Math.Min(1f, sunElev * 1.25f));
+            float night = Math.Max(0f, Math.Min(1f, 1f - daylight - sunset * 0.45f));
+
+            // Shadow shear sweeps from left (-0.85) in morning to right (+0.95) at sunset
+            float shear = t <= 0.55f
+                ? -0.75f + 1.70f * sunArc
+                : 0.65f;
+
+            return new LightingState
+            {
+                Daylight = daylight,
+                SunsetGlow = sunset,
+                NightFactor = night,
+                SunArcT = sunArc,
+                MoonArcT = moonArc,
+                ShadowShear = shear
+            };
+        }
+
+        public static Color LerpColor(Color a, Color b, float t)
+        {
+            t = Math.Max(0f, Math.Min(1f, t));
+            return Color.FromArgb(
+                (int)(a.A + (b.A - a.A) * t),
+                (int)(a.R + (b.R - a.R) * t),
+                (int)(a.G + (b.G - a.G) * t),
+                (int)(a.B + (b.B - a.B) * t));
         }
     }
 
